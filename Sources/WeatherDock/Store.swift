@@ -159,8 +159,7 @@ import WeatherDockCore
             hideDockEffect(status: "The system Dock is hidden.")
             return
         }
-        let rainInForeground = theme == .rain || theme == .storm
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + (rainInForeground ? 1 : -1))
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
         if panel.frame != effectFrame { panel.setFrame(effectFrame, display: true) }
         panel.alphaValue = 1
         if !panel.isVisible { panel.orderFrontRegardless() }

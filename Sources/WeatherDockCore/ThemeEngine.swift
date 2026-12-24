@@ -100,7 +100,9 @@ public enum ThemeEngine {
         case .storm: return .storm
         case .fog: return .fog
         case .cloudy: return .cloud
-        case .clear, .none: break
+        case .clear:
+            if phase(date: context.date, timeZone: context.timeZone) == .afternoon { return .daylight }
+        case .none: break
         }
 
         switch phase(date: context.date, timeZone: context.timeZone) {

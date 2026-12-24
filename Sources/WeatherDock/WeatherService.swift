@@ -35,6 +35,10 @@ struct WeatherService {
         guard (200...299).contains(response.statusCode) else {
             throw WeatherServiceError.http(response.statusCode)
         }
+        return try decode(data)
+    }
+
+    static func decode(_ data: Data) throws -> WeatherReading {
         let payload: Payload
         do {
             payload = try JSONDecoder().decode(Payload.self, from: data)
