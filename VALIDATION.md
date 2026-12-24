@@ -37,3 +37,16 @@ The unavailable-geometry status confirms the visible fallback state, not success
 - Developer ID signing, notarization, Gatekeeper verification on another Mac, and packaging.
 
 See [PLAN.md](PLAN.md) for the implementation and acceptance gates.
+
+## Refined weather effects
+The installed development-signed build was tested on the main Dock with Snowfall,
+Cloud cover, Morning mist and Daylight. Each produced a layer21 effects window
+aligned to the native layer20 Dock. In all four capture cycles, both windows
+disappeared after auto-hide. Captured animation GIFs are available in the chat
+outputs. Sunshine deliberately uses slow illumination changes, with no rays or
+glitter. Snow uses small drifting particles, with no symbolic crystals.
+
+Eleven tests pass, including provider JSON decoding through automatic resolution
+for snow73, cloud3, fog45 and clear0. Clear afternoons select Daylight even in
+winter. This uses simulated provider responses. Live weather polling was not
+enabled or verified with the user's location.

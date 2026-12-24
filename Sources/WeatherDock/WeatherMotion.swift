@@ -99,22 +99,10 @@ struct WeatherMotion: View {
             let y = wrapped(unit(index, 13) * (size.height + 16) + time * (13 + depth * 26), size.height + 16) - 8
             let drift = sin(time * (0.16 + depth * 0.15) + Double(index)) * (5 + depth * 13)
             let x = wrapped(unit(index, 17) * size.width + time * (1 + depth * 2) + drift, size.width)
-            let radius = 0.8 + depth * 2.3
+            let radius = 0.5 + depth * 1.5
             let rect = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
-            context.fill(Path(ellipseIn: rect.insetBy(dx: -0.7, dy: -0.7)), with: .color(.blue.opacity(0.3)))
             context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(0.65 + depth * 0.35)))
-            if depth > 0.65 {
-                var crystal = context
-                crystal.translateBy(x: x, y: y)
-                crystal.rotate(by: .radians(time * 0.14 + Double(index)))
-                var arms = Path()
-                for arm in 0..<3 {
-                    let angle = Double(arm) * .pi / 3
-                    arms.move(to: CGPoint(x: cos(angle) * radius * 1.6, y: sin(angle) * radius * 1.6))
-                    arms.addLine(to: CGPoint(x: -cos(angle) * radius * 1.6, y: -sin(angle) * radius * 1.6))
-                }
-                crystal.stroke(arms, with: .color(.white.opacity(0.9)), lineWidth: 0.75)
-            }
+
         }
     }
 
@@ -131,7 +119,7 @@ struct WeatherMotion: View {
                 mist.scaleBy(x: 1, y: (fog ? 0.15 : 0.42) * size.height / max(width * 0.4, 1))
                 let radius = width * 0.4
                 mist.fill(Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2)), with: .radialGradient(
-                    Gradient(colors: [.white.opacity(fog ? 0.28 : 0.38), .white.opacity(fog ? 0.12 : 0.18), .white.opacity(0)]),
+                    Gradient(colors: [.white.opacity(fog ? 0.16 : 0.16), .white.opacity(fog ? 0.04 : 0.05), .white.opacity(0)]),
                     center: .zero, startRadius: 0, endRadius: radius))
             }
         }
@@ -160,29 +148,22 @@ struct WeatherMotion: View {
     }
 
     private func sunlight(context: inout GraphicsContext, size: CGSize, time: Double) {
-        let center = CGPoint(x: size.width * (0.16 + sin(time * 0.12) * 0.025), y: size.height * 0.12)
-        let radius = min(size.width * 0.32, size.height * 1.2)
-        context.fill(Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)), with: .radialGradient(
-            Gradient(colors: [.orange.opacity(0.38), .yellow.opacity(0)]), center: center, startRadius: 0, endRadius: radius
-        ))
-        for beam in 0..<5 {
-            let angle = 0.18 + Double(beam) * 0.23 + sin(time * 0.25) * 0.06
-            let length = max(size.width, size.height) * 1.2
-            let spread = 0.018 + Double(beam % 2) * 0.012
-            var ray = Path()
-            ray.move(to: center)
-            ray.addLine(to: CGPoint(x: center.x + cos(angle - spread) * length, y: center.y + sin(angle - spread) * length))
-            ray.addLine(to: CGPoint(x: center.x + cos(angle + spread) * length, y: center.y + sin(angle + spread) * length))
-            ray.closeSubpath()
-            context.fill(ray, with: .linearGradient(Gradient(colors: [.yellow.opacity(0.22), .white.opacity(0)]), startPoint: center,
-                endPoint: CGPoint(x: center.x + cos(angle) * length, y: center.y + sin(angle) * length)))
-        }
-        for index in 0..<32 {
-            let x = wrapped(unit(index, 61) * size.width + time * (5 + unit(index, 67) * 5), size.width)
-            let y = wrapped(unit(index, 71) * size.height - time * 4.5, size.height)
-            let radius = 0.7 + unit(index, 73) * 1.3
-            context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: radius * 2, height: radius * 2)), with: .color(.yellow.opacity(0.45 + unit(index, 79) * 0.35)))
-        }
+        // Broad, slow changes in illumination read as sunlight on glass.
+        let center = CGPoint(x: size.width * (0.35 + sin(time * 0.12) * 0.22), y: -size.height * 0.35)
+        let radius = size.width * 0.42
+        var light = context
+        light.translateBy(x: center.x, y: center.y)
+        light.scaleBy(x: 1, y: 0.38)
+        light.fill(Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2)),
+            with: .radialGradient(Gradient(colors: [Color(red: 1, green: 0.88, blue: 0.66).opacity(0.24), .clear]),
+                center: .zero, startRadius: 0, endRadius: radius))
+        let reflectionX = size.width * (0.5 + sin(time * 0.1) * 0.38)
+        let reflection = CGRect(x: reflectionX - size.width * 0.18, y: size.height * 0.18,
+                                width: size.width * 0.36, height: 1.2)
+        context.fill(Path(roundedRect: reflection, cornerRadius: 0.6),
+            with: .linearGradient(Gradient(colors: [.clear, .white.opacity(0.24), .clear]),
+                startPoint: CGPoint(x: reflection.minX, y: reflection.midY),
+                endPoint: CGPoint(x: reflection.maxX, y: reflection.midY)))
     }
 
     private func unit(_ index: Int, _ seed: Int) -> Double {

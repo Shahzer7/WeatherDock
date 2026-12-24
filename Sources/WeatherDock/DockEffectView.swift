@@ -8,7 +8,7 @@ struct DockEffectView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var body: some View {
         ZStack {
-            LinearGradient(colors: store.colors.map { $0.opacity(reduceTransparency ? 0.08 : store.preferences.tint * 0.65) }, startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(colors: store.colors.map { $0.opacity(reduceTransparency ? 0.08 : store.preferences.tint * 0.2) }, startPoint: .topLeading, endPoint: .bottomTrailing)
             if store.preferences.motionEnabled {
                 WeatherMotion(theme: store.theme, isActive: preview || store.shelfIsVisible, desktopPanel: !preview)
                     .opacity(reduceTransparency ? 0.15 : 1)
