@@ -2,179 +2,171 @@
 
 ## Product goal
 
-Create a highly customizable native macOS shelf whose appearance responds to the user's local time, season, and current weather. Make every automatic decision understandable, previewable, and reversible. Publish the source under the MIT license with reproducible build instructions and a small, approachable architecture.
+Customize the atmosphere around the **existing macOS Dock** according to weather, time of day, and season, with a native studio and highly configurable effects. Retain the real Dock's icons, interactions, placement, magnification, and auto-hide. Publish the source under MIT with reproducible build instructions and an explicit compatibility record.
 
-The initial release uses a separate floating shelf above the system Dock. It must not modify Dock resources, inject code, restart the Dock, or change global Dock preferences. Apple's public `NSDockTile` interface is limited to an app's own Dock tiles; it is not a whole-Dock skinning API. This constraint defines the initial architecture.
+The product is an experimental Dock effects companion. It is not a replacement launcher. Do not duplicate app icons, implement another app switcher, or build pinned-app features as a substitute for the native Dock.
 
-## Current implementation status
+## Platform boundary
 
-The repository now contains a Swift package, a macOS Xcode application project, a Foundation-only theme library with resolver tests, a SwiftUI studio, and an AppKit floating shelf. This section records code present in the MVP; it does not claim that every manual release check below has passed.
+Apple's public `NSDockTile` API customizes an app's own Dock representation. It does not expose whole-Dock background materials or theme injection. WeatherDock therefore uses a click-through companion window below the native Dock, following reliably detected onscreen Dock geometry.
 
-| Area | Present in the MVP | Remaining work |
+This can add a backdrop behind or around the Dock; it cannot guarantee that effects show through the native material. macOS composition, appearance, translucency settings, and OS versions can obscure the backdrop. No milestone should claim full Dock skinning without a supported API and demonstrated results.
+
+Do not patch Dock resources, inject code, disable system protections, restart the Dock, or change native Dock preferences. In particular, auto-hide belongs to macOS. WeatherDock should mirror the Dock's observed visibility, not implement a second reveal mechanism.
+
+## Current state and verification boundary
+
+The repository contains a Swift package, a macOS Xcode project, a Foundation-only theme resolver, optional Open-Meteo weather, local preferences, JSON profiles, and a native studio. The duplicate launcher has been removed and the application now contains the native-Dock companion implementation described here.
+
+The final revised source passed nine core theme tests and a universal Release build. The ad hoc-signed app was verified and launched, and the revised studio controls were inspected. However, Dock geometry was unavailable in that session; the optional Accessibility permission button was not clicked and access was not granted. Real Dock backdrop placement/compositing and auto-hide tracking remain unverified. The initial remote CI passed, but the native revision still needs a superseding push and CI run. Track exact checks in [VALIDATION.md](VALIDATION.md).
+
+| Area | Foundation available | Completion gate |
 | --- | --- | --- |
-| App shell | Studio, menu bar item, show/hide, quit | Distribution and broader lifecycle validation |
-| Theme selection | 13 manual presets; weather precedence; fixed day phases; hemisphere-aware seasonal afternoons | Editable boundaries, solar scheduling, custom rules and palettes |
-| Appearance | Glass/frosted/solid, tint, icon size, radius, edge gap, top/bottom, weather detail | More geometry, screen selection, profile migrations |
-| Shelf | Up to 10 alphabetically ordered running apps; activation; primary screen; workspace/display observers | Pinned apps, reordering, multi-display behavior, full integration validation |
-| Persistence | Local UserDefaults, reset appearance, validated JSON import/export | Versioned portable profile schema and migration tests |
-| Weather | Opt-in coordinates, Open-Meteo current conditions/time zone, roughly 15-minute refresh, manual refresh, cancellation and visible status | Injected service tests, richer location choice and cache policy |
-| Accessibility | App button labels and solid fallback for Reduce Transparency | Full VoiceOver, keyboard, contrast, and accessibility review |
-| Release | MIT license, contribution guide, CI workflow source | Verified remote CI, public repository publication, signing and notarization |
+| Theme resolver | 13 presets, fixed clock phases, weather priority, hemisphere-aware seasons | Keep deterministic tests passing |
+| Weather | Explicit opt-in coordinates, current conditions, time zone, refresh/error state | Live and injected-response verification |
+| Studio | Native-Dock editor, automatic mode, theme preview, tint/spread/radius/motion controls; launcher removed | Broader accessibility and profile validation |
+| Effects | 2D Canvas weather layer, motion control | Native-Dock backdrop integration and energy measurements |
+| Dock tracking | Conservative window metadata, optional already-trusted Accessibility geometry fallback; unavailable state observed | Successful real geometry, compositing, click-through, and auto-hide validation |
+| Persistence | Validated UserDefaults and location-redacted JSON export | Revised-control compatibility and round-trip tests |
+| Release | MIT, contribution guide, public source, build workflow | Superseding push, verified CI, compatibility matrix, signing/notarization |
 
-The shelf is not a native Dock skin. The MVP has no pinned apps, particle effects, animated weather, editable palette colors, or custom rule editor. Its primary-screen top/bottom placement is the only implemented display arrangement.
+## Milestone 1 — Correct native-Dock integration
 
-Automatic clock boundaries are 05:00 morning, 12:00 afternoon, 17:00 evening, and 21:00 night. Clear or unavailable weather uses those phases; afternoons select spring, summer, autumn, or winter. Southern latitudes reverse northern meteorological seasons; latitude zero follows the northern calendar. Daylight is a manual-only preset.
+### Detection and geometry
 
-Weather is disabled by default. Enabling it sends manually entered coordinates to Open-Meteo. Normal attempts are spaced approximately 15 minutes apart and manual refresh remains available. Without a weather reading the Mac's time zone is used; with a reading, the configured location's returned time zone is used. Failed updates retain a recent reading, clear a reading older than one hour, and report the fallback in status.
+1. Read onscreen window metadata and identify the native Dock using conservative ownership, layer, and geometry checks.
+2. Convert coordinate systems correctly for every supported display layout, including negative screen origins and scaled resolutions.
+3. Accept only bounds that correspond to a visible, edge-aligned Dock. Reject helper windows, menu surfaces, drag artifacts, tiny triggers, implausible sizes, and ambiguous results.
+4. Hide effects whenever no reliable native frame exists. Never draw a guessed replacement strip along the screen edge.
+5. Track Dock size and position changes, native auto-hide reveal/conceal, display connection changes, sleep/wake, and Spaces transitions.
+6. Avoid screenshots and unrelated window contents. If window metadata is unavailable, an Accessibility-list geometry fallback may be used only when trust already exists. The explicit **Allow Dock geometry access…** button is the only permission-prompt path; never prompt automatically. If neither method gives reliable bounds, show unavailable status and hide.
 
-JSON import validates numeric bounds and preserves the user's current coordinates, weather opt-in, and shelf visibility. Export writes a copy with zeroed coordinates and weather disabled, preserving the user's live preferences while excluding saved location from shared themes.
+The implemented tracker samples metadata every 0.75 seconds while effects are enabled. The spread control maps to 8–48 points around the detected frame. Both choices require runtime and energy validation.
 
-## Milestone 1 — Working foundation
+Reliable detection is the primary release gate. Validate bottom, left, and right placement independently; unsupported arrangements must hide rather than render incorrectly. Do not advertise an arrangement solely because the geometry code appears to handle it.
 
-The following foundation specification guided the MVP. Use the status table above for implemented scope and the acceptance checklist below for verification still required before release.
+### Companion window and layering
 
-### Application shell
+- Create one transparent, nonactivating AppKit effects panel.
+- Keep it below the native Dock: the current integration targets companion level 19, below Dock level 20.
+- Set it to ignore mouse events so native icon clicks, menus, dragging, and magnification retain control.
+- Anchor the effects region to the measured native frame; any configurable spill must be bounded and intentional.
+- Remove all duplicated application icons and launcher actions from the companion.
+- Hide immediately when the Dock is not reliably onscreen, including native auto-hide concealment.
+- Keep enable/disable and quit reversible without changing system preferences.
 
-1. Create the WeatherDock Swift package with a WeatherDock executable and a WeatherDockCore library.
-2. Provide an Xcode macOS application project using the same sources.
-3. Target macOS 14 or later and keep dependencies limited to Apple frameworks for the first milestone.
-4. Provide an editor window, a menu bar entry, and an explicit control to show or hide the shelf.
-5. Keep the shelf removable at any time; quitting the app must remove it without restoring or repairing system settings.
+Window-level placement is an implementation choice, not proof of visibility through native material. Record observed results on each tested OS and appearance.
+
+### Studio interface
+
+Use SwiftUI for the editor and native AppKit materials where appropriate for the studio. Provide Overview, Themes, Appearance, and Weather pages, an effects preview, an **Enable Dock effects** control, and a detection status.
+
+The revised interface exposes theme, backdrop tint, corner softness, weather-effect spread, and motion. Launcher icon size, fake placement, second auto-hide, and app hover controls have been removed. Legacy preferences remain decodable for compatibility but do not change the native Dock. Native Dock size, position, magnification, and auto-hide remain macOS settings; do not imply that WeatherDock directly themes or replaces those behaviors.
+
+Make the preview clearly illustrative. It cannot prove how the system Dock will composite the backdrop. Explain that effect visibility may be limited by the native material.
+
+## Milestone 2 — Weather, time, and season customization
 
 ### Theme engine
 
-Use a pure, independently tested resolver. Inputs are a date, time zone, latitude, optional weather, and optional manual preset. Output is a named palette with a symbol and color tokens.
+Keep resolution pure and independent of AppKit or networking. Inputs are date, time zone, latitude, optional weather, and optional manual preset. Output is a named palette and symbol.
 
-Resolve theme priority in this order:
+Priority:
 
-1. An explicit manual preset.
-2. Available non-clear weather such as storm, snow, rain, fog, or cloud.
-3. Time-of-day and seasonal choices for clear or unavailable weather.
+1. Manual preset.
+2. Non-clear weather: rain, snow, storm, fog, or cloud.
+3. Clock phase and seasonal afternoon palette.
 
-Cover morning, afternoon, evening, and night. Use hemisphere-aware meteorological seasons and document the month boundaries. The first version uses deterministic clock boundaries; sunrise, sunset, twilight, and regional monsoon calendars belong to later milestones. Rain and cloud are weather conditions; do not assume that every location has a universal rainy or cloudy season.
+Current clock phases are morning 05:00–11:59, afternoon 12:00–16:59, evening 17:00–20:59, and night 21:00–04:59. Northern meteorological seasons use March–May spring, June–August summer, September–November autumn, and December–February winter. Southern latitudes reverse seasons; latitude zero uses the northern calendar. Daylight is a manual preset. Regional monsoon calendars and astronomical sunrise/sunset are future options, not current behavior.
 
-Expose the active preset and the inputs that influenced it. A preview selection must never silently change the saved automatic mode.
+### Weather service and privacy
 
-### Native material and visual editor
+- Default weather off and work with local clock themes offline.
+- Validate explicitly entered latitude and longitude.
+- Send coordinates directly to Open-Meteo only after opt-in.
+- Request current temperature, WMO weather code, and time zone.
+- Refresh approximately every 15 minutes during normal operation, with manual refresh and wake handling.
+- Cancel obsolete requests and prevent overlapping requests or stale responses from winning.
+- Display disabled, loading, updated, failed, and expired states distinctly.
+- Retain a recent reading on failure for at most one hour; check expiration every 30 seconds and after wake, then fall back to local time.
+- Use the Mac's time zone without an active weather reading and the configured location's returned time zone with one.
+- Provide Open-Meteo attribution and review service terms before commercial distribution.
 
-Use SwiftUI for editor controls and AppKit's `NSVisualEffectView` for the shelf's translucent background. Pick materials by their semantic roles and respect system accessibility settings. Layer a restrained theme tint over the material rather than drawing a fake blur.
+Keep coordinates local except for opted-in provider requests. Export profiles with coordinates zeroed and weather disabled; preserve the receiver's location, weather choice, and effects enablement on import. Do not add telemetry or hidden location lookup.
 
-The initial appearance model should support a focused set of controls:
+### Customization roadmap
 
-- Automatic or manual theme mode.
-- Material choice.
-- Theme tint strength or opacity, bounded to a visible range.
-- Shelf or icon scale.
-- Corner radius.
-- Screen-edge offset or position, constrained within the visible display.
+- Editable palette colors and named user presets.
+- Configurable effect density, speed, opacity, and bounded spill around the real Dock.
+- Separate motion intensity and static backdrop controls.
+- Versioned JSON profiles and migrations, preserving existing valid settings on malformed import.
+- Ordered rules for time, weather, season, and temperature, with a visible explanation of the winning rule.
+- Editable phase boundaries and optional sunrise/sunset scheduling.
+- Explicit location time-zone choice and region-specific wet/dry season rules.
+- Profile duplication, reset, and location-free sharing.
 
-Persist validated values locally. Defaults should look balanced without any weather configuration. Prefer live editing with an immediately visible preview. Include a reset path. The shipping README should list only controls that have been implemented and verified.
+Customizations must remain inside the supported companion architecture. They must not become a substitute Dock or imply control of the native material.
 
-### Shelf behavior
+## Milestone 3 — Motion, accessibility, and efficiency
 
-Show launchable running applications and an understandable current-weather indicator. Retrieve application information through `NSWorkspace`; use its supported APIs to activate apps. Do not imply complete Dock replacement: pinned apps, Trash, minimized windows, drag-and-drop, Dock magnification, and all native Dock menus are separate features.
+Use a bounded 2D Canvas layer for rain/storm, snow/winter, cloud/fog, night stars, seasonal leaves, and sunlit particles. The current renderer caps particle counts at 30 and requests no more than 20 frames per second; these are design bounds, not measured energy claims.
 
-Keep the shelf within the selected screen's visible frame. Reposition when display geometry changes. The initial supported arrangement is one shelf on the primary display; validate that arrangement before adding multiple displays.
+Pause rendering when effects are disabled, hidden with the native Dock, offscreen, or otherwise not needed. Respect Reduce Motion and Reduce Transparency with appropriate still or solid treatments. Ensure decorative views are hidden from accessibility and never intercept input. Check theme legibility and use text or symbols rather than color alone in the studio.
 
-### Weather service
+Measure the cost of window-metadata sampling and tune its cadence. Coalesce geometry updates and avoid rebuilding windows continuously. Separate low-frequency weather/time updates from rendering. Record idle and animated CPU, memory, network cadence, and energy measurements before describing the app as lightweight.
 
-1. Start with weather disabled and a useful local time-based theme.
-2. Let the user enter latitude and longitude explicitly and validate geographic bounds.
-3. Request current temperature, WMO weather code, and the response time zone from Open-Meteo.
-4. Map WMO codes into the theme engine's clear, cloudy, rain, snow, storm, and fog categories.
-5. Refresh no more frequently than every 15 minutes during normal operation, with an explicit refresh action.
-6. Cancel obsolete requests when coordinates change or the service is disabled; avoid overlapping polling tasks.
-7. Show loading, last update, disabled, and failure states distinctly. On failure, label retained data as a previous reading and fall back to local time once it expires. The MVP retains readings for up to one hour and clears expired readings on failed refresh.
-8. Display Open-Meteo attribution in the application and documentation.
+Test VoiceOver, keyboard navigation, focus, larger text, light/dark appearance, Increase Contrast, Reduce Motion, and Reduce Transparency. Review whether the studio explains unavailable tracking without encouraging unnecessary permissions.
 
-Coordinates are sent only when weather is enabled or the user explicitly requests a fetch. Do not include analytics, telemetry, or hidden location lookup. Keep manual coordinates separate from any future system-location permission flow.
+## Milestone 4 — Compatibility and release
 
-## Milestone 2 — Customization and portability
+### Native Dock matrix
 
-Add these only after the foundation builds and its behavior is verified:
+Check each supported combination and record pass/fail:
 
-- Editable palette colors and user-defined named presets.
-- Add an explicit schema version and migrations to the existing validated JSON import/export. Shared profiles already exclude saved location.
-- Ordered rule editing with conditions for time, weather, season, and temperature; show which rule wins.
-- Configurable morning/afternoon/evening/night boundaries.
-- Per-location time zones and hemisphere handling, with an explicit option to follow the Mac's time zone.
-- Choice of screen, edge, alignment, spacing, width, and icon labels.
-- Pinned applications, app reordering, and a choice between pinned and running apps.
-- Reduced-motion-aware transitions with an animation intensity control.
-- Optional temperature units, clock, and compact mode; weather detail visibility already exists.
-- Full profile reset and duplication; appearance reset and export without saved location already exist.
+- Bottom, left, and right native Dock placement.
+- Native auto-hide on and off, reveal, conceal, magnification, contextual menus, dragging, and application launch.
+- Dock size changes and recent applications/minimized windows affecting width.
+- Light/dark mode, transparent/opaque native material behavior, and accessibility display settings.
+- Retina/scaled resolutions, multiple displays, negative display coordinates, and display attach/detach.
+- Spaces, Mission Control, fullscreen apps, Stage Manager, sleep/wake, and Dock process relaunch performed by the user/system.
 
-Keep profile format migration separate from view code. Validate imported data before replacing the active configuration, and preserve the prior valid profile on failure.
+If metadata cannot reliably distinguish a visible Dock on a configuration, hide effects and mark that configuration unsupported. Do not ship a guessed geometry fallback.
 
-## Milestone 3 — Reliability and accessibility
+### Automated validation
 
-### Display and workspace behavior
+- Maintain tests for every clock boundary, midnight time zones, northern/southern season transitions, WMO mapping, weather priority, manual priority, and palette values.
+- Add geometry tests for coordinate conversion and rejection of helper/ambiguous frames using synthetic metadata fixtures.
+- Test malformed/partial preferences, range validation, JSON round trips, migrations, and location-redacted exports.
+- Inject weather responses for success, malformed payloads, HTTP failures, timeout, cancellation, and stale-response ordering.
+- Run package tests and the Xcode build in GitHub Actions.
 
-Test secondary monitors, scaled resolutions, display connection and removal, Spaces, Mission Control, fullscreen apps, Stage Manager, Dock auto-hide, and Dock placement on all three supported edges. Define whether a shelf follows the active display or stays on a chosen display. Avoid covering existing Dock icons or essential window controls.
+### Open-source and binary release
 
-### Energy use
+Publish the corrected native-Dock implementation over the earlier prototype. Keep MIT, setup instructions, contribution guidance, known limitations, a changelog, and observed compatibility results current. Screenshots must come from the running implementation and must not imply that an illustrative preview is the real Dock.
 
-Use event notifications for running-app changes, screen changes, and wake events. A low-frequency timer may update time-based selection; avoid continuously rebuilding windows or polling the process list. Coalesce weather requests, pause unnecessary work while hidden, refresh appropriately after sleep, and cap any animated effects. Measure idle CPU, memory, and energy use before claiming that the app is lightweight.
-
-### Accessibility
-
-Give controls descriptive labels and meaningful values. Support keyboard navigation and standard focus behavior. Ensure app launch buttons expose app names to VoiceOver. Test Reduce Transparency, Increase Contrast, Reduce Motion, light/dark appearance, larger text, and keyboard-only use. Offer a solid background when material translucency reduces legibility. Do not use color alone to communicate weather or selection.
-
-### Lifecycle and errors
-
-Verify settings survive relaunch, malformed settings recover to safe defaults, windows do not duplicate, and disabling the shelf cancels related activity. Weather failure must remain nonfatal. Handle unavailable applications and failed activation visibly. Avoid requesting Accessibility or Screen Recording permission for the foundation.
-
-## Milestone 4 — Open-source release
-
-1. Confirm the public repository owner and publish only the intended WeatherDock source tree.
-2. Include MIT license, setup instructions, architecture notes, contribution guidance, known limitations, and screenshots captured from the running app.
-3. Run `swift test` and an unsigned Xcode build in GitHub Actions.
-4. Keep signing identities, API credentials, local weather settings, build products, and Xcode user data out of version control.
-5. Tag releases and attach a signed, notarized application only after configuring Developer ID signing and validating Gatekeeper behavior on another Mac.
-6. Maintain a changelog and a clear distinction between nightly source builds and tested releases.
-7. Evaluate launch-at-login, automatic updates, Homebrew distribution, and localization after the first reliable release.
-
-Publishing source is separate from distributing a trusted binary. Do not label an unsigned local build as notarized or App Store-ready.
+`build-app.sh` creates a universal local Release application and applies an ad hoc signature to its framework and app. It does not provide Developer ID trust or notarization. Configure signing, notarization, Gatekeeper checks on another Mac, and release packaging before distributing a trusted binary. Keep certificates, credentials, local coordinates, build products, and Xcode user data out of source control.
 
 ## Architecture
 
-| Area | Responsibility | Validation |
-| --- | --- | --- |
-| WeatherDockCore | Codable theme types, WMO mapping, time and season resolver | Fast deterministic unit tests |
-| Application state | User settings, active mode, weather and shelf lifecycle | Persistence and transition checks |
-| Weather client | HTTP request, decoding, cancellation, refresh cadence | Injected responses and failure cases |
-| Shelf controller | AppKit panel lifetime, geometry, workspace observation | Manual macOS integration checks |
-| Shelf and editor views | Material, preview, controls, app actions, accessibility | Build checks and visual inspection |
-| Profile storage | Validated local settings and future migrations | Round-trip and corrupted-input tests |
+| Component | Responsibility |
+| --- | --- |
+| WeatherDockCore | Codable theme types, WMO mapping, pure phase/season resolution |
+| App state | Validated settings, active theme, weather lifecycle, effects lifecycle |
+| Weather service | HTTP request, decoding, cancellation, refresh cadence |
+| Dock tracker | Native onscreen metadata, conservative frame validation, coordinate conversion, visibility |
+| Effects controller | Below-Dock click-through panel, measured frame updates, hide-on-uncertainty |
+| Studio and renderer | Native editor, illustrative preview, bounded decorative Canvas |
+| Profile storage | Local preferences, validated import/export, future migrations |
 
-Keep networking out of view bodies. Keep AppKit windows on the main actor. Make theme resolution independent of the wall clock by passing dates and time zones explicitly.
+Keep networking out of view bodies and AppKit windows on the main actor. Do not entangle the pure resolver with global wall-clock reads. Prefer small testable geometry functions over broad integration mocks.
 
-## Verification and acceptance criteria
+## Acceptance gate
 
-### Automated
-
-- Theme tests cover every time boundary, time zones around midnight, northern and southern seasons, WMO category mapping, missing weather, and manual precedence.
-- Settings tests cover round trips, out-of-range input, malformed data, and profile versioning as those features are introduced.
-- Weather tests cover successful decoding, malformed payloads, HTTP errors, timeout/cancellation, stale responses, and requests disabled by user choice.
-- CI runs both package tests and the Xcode application build.
-
-### Manual before a first release
-
-- Launch from Xcode and from the built app; show, hide, and quit without leaving a shelf behind.
-- Activate at least two running apps from the shelf and confirm menu bar controls work.
-- Preview every preset and inspect legibility on both light and dark wallpapers.
-- Change each implemented setting, relaunch, and confirm the saved state.
-- Enable weather with valid coordinates, then test offline mode and invalid input.
-- Move between day phases with controlled test dates; check a southern-hemisphere location.
-- Check sleep/wake and attach/detach an external display.
-- Test keyboard navigation, VoiceOver labels, Reduce Motion, and Reduce Transparency.
-- Measure idle resource usage and inspect the app for repeated or overlapping weather requests.
-
-The initial milestone is complete when the project builds, deterministic core tests pass, the removable shelf and editor work, settings persist, and optional weather fails gracefully. Any acceptance item not exercised should be recorded as unverified rather than assumed to pass.
+A first native-Dock release requires passing core tests and builds, verified geometry/layering/click-through behavior on explicitly supported configurations, correct native auto-hide synchronization, removable effects without changed system settings, useful offline mode, graceful weather errors, safe profile sharing, and documented limitations. Unexercised scenarios remain unverified.
 
 ## Primary references
 
 - [Apple: NSDockTile](https://developer.apple.com/documentation/appkit/nsdocktile)
 - [Apple: NSVisualEffectView](https://developer.apple.com/documentation/appkit/nsvisualeffectview)
-- [Apple: NSWorkspace](https://developer.apple.com/documentation/appkit/nsworkspace)
+- [Apple: CGWindowListCopyWindowInfo](https://developer.apple.com/documentation/coregraphics/cgwindowlistcopywindowinfo(_:_:))
 - [Open-Meteo Forecast API](https://open-meteo.com/en/docs)

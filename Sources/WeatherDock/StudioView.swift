@@ -3,6 +3,7 @@ import WeatherDockCore
 
 struct StudioView: View {
     @Bindable var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var section = "Overview"
     private let sections = ["Overview", "Themes", "Appearance", "Weather"]
     var body: some View {
@@ -28,7 +29,7 @@ struct StudioView: View {
                             Text("Shaped by the sky. Made yours.").foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Toggle("Show shelf", isOn: $store.preferences.showShelf).toggleStyle(.switch).fixedSize()
+                        Toggle("Enable Dock effects", isOn: $store.preferences.showShelf).toggleStyle(.switch).fixedSize()
                     }
                     preview
                     switch section {
@@ -37,7 +38,7 @@ struct StudioView: View {
                     case "Weather": weather
                     default: overview
                     }
-                    Text("WeatherDock adds a separate shelf above your system Dock. Quit the app to remove it.").font(.caption).foregroundStyle(.secondary)
+                    Text("Effects follow the real macOS Dock. Its icons, internal material and auto-hide remain controlled by macOS.").font(.caption).foregroundStyle(.secondary)
                 }.padding(32)
             }.background(Color(nsColor: .windowBackgroundColor))
         }
@@ -52,9 +53,14 @@ struct StudioView: View {
                 Text(store.preferences.manualTheme == nil ? "Automatic" : "Manual theme").font(.caption)
             }.foregroundStyle(.white.opacity(0.8))
             HStack { Spacer(); Image(systemName: store.theme.symbol).font(.system(size: 60, weight: .ultraLight)).foregroundStyle(.white.opacity(0.85)); Spacer() }
-            ShelfView(store: store).frame(height: store.preferences.iconSize + 34).environment(\.colorScheme, .dark)
+            DockPreviewView(store: store).frame(maxWidth: .infinity).environment(\.colorScheme, .dark)
+            Text("EFFECT ILLUSTRATION · YOUR SYSTEM DOCK STAYS IN PLACE").font(.system(size: 9, weight: .medium, design: .monospaced)).foregroundStyle(.white.opacity(0.8))
         }
         .padding(24)
+        .animation(reduceMotion || !store.preferences.motionEnabled ? nil : .easeInOut(duration: 0.8), value: store.theme)
+        .background {
+            if store.preferences.motionEnabled { WeatherMotion(theme: store.theme).clipShape(RoundedRectangle(cornerRadius: 22)) }
+        }
         .background(LinearGradient(colors: store.colors, startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 22))
     }
     private var overview: some View {
@@ -62,6 +68,12 @@ struct StudioView: View {
             HStack(spacing: 16) {
                 infoCard("ACTIVE ATMOSPHERE", value: store.theme.title, symbol: store.theme.symbol)
                 infoCard("WEATHER SOURCE", value: store.preferences.weatherEnabled ? (store.reading == nil ? "Waiting for weather" : "Open-Meteo") : "Local clock", symbol: "location.circle")
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Label(store.dockStatus, systemImage: "dock.rectangle").font(.callout)
+                Text("This experimental companion draws behind and around the actual Dock. macOS may obscure the backdrop; it cannot change the Dock’s internal material using public APIs.").font(.caption).foregroundStyle(.secondary)
+                Button("Allow Dock geometry access…", action: store.requestDockAccess)
+                    .help("Optionally opens the macOS Accessibility permission prompt for reading Dock geometry. No clicks or keystrokes are automated.")
             }
             HStack { Text("Choose an atmosphere").font(.title3.bold()); Spacer(); Button("All themes") { section = "Themes" } }
             themeGrid
@@ -87,13 +99,11 @@ struct StudioView: View {
     }
     private var appearance: some View {
         Form {
-            Picker("Material", selection: $store.preferences.material) { ForEach(ShelfMaterial.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) } }
-            slider("Tint strength", value: $store.preferences.tint, range: 0...1)
-            slider("App icon size", value: $store.preferences.iconSize, range: 28...64)
-            slider("Corner radius", value: $store.preferences.radius, range: 0...40)
-            slider("Distance from screen edge", value: $store.preferences.gap, range: 0...100)
-            Picker("Position", selection: $store.preferences.position) { ForEach(ShelfPosition.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) } }
-            Toggle("Show weather details", isOn: $store.preferences.showTemperature)
+            slider("Backdrop tint", value: $store.preferences.tint, range: 0...1)
+            slider("Effect corner softness", value: $store.preferences.radius, range: 0...40)
+            slider("Weather effect spread", value: $store.preferences.gap, range: 0...100)
+            Toggle("2D weather motion", isOn: $store.preferences.motionEnabled)
+            Text("Effects track the actual Dock and disappear when it hides. Change Dock size, position and auto-hide in macOS System Settings. Motion follows your Mac’s Reduce Motion setting.").font(.caption).foregroundStyle(.secondary)
             Button("Reset appearance") {
                 let defaults = Preferences(); store.preferences.material = defaults.material; store.preferences.tint = defaults.tint; store.preferences.iconSize = defaults.iconSize; store.preferences.radius = defaults.radius; store.preferences.gap = defaults.gap; store.preferences.position = defaults.position
             }

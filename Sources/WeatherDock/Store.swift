@@ -1,4 +1,6 @@
 import AppKit
+import CoreGraphics
+import ApplicationServices
 import SwiftUI
 import Observation
 import WeatherDockCore
@@ -20,16 +22,20 @@ import WeatherDockCore
     var loading = false
     var message: String?
     var now = Date()
-    var apps: [NSRunningApplication] = []
     private var timer: Timer?
+    private var dockTimer: Timer?
     private var weatherTask: Task<Void, Never>?
     private var requestGeneration = 0
     private var lastAttempt = Date.distantPast
     private var panel: NSPanel?
+    private var dockEffectVisible = false
+    private(set) var dockIsVertical = false
+    private(set) var dockStatus = "Dock effects are off."
     private var observers: [NSObjectProtocol] = []
     private var locationKey: String { "\(preferences.latitude),\(preferences.longitude)" }
     private var lastLocationKey = ""
     private var ready = false
+    var shelfIsVisible: Bool { preferences.showShelf && dockEffectVisible }
     private var activeReading: WeatherReading? {
         guard preferences.weatherEnabled, let reading,
               now.timeIntervalSince(reading.fetchedAt) <= 3600 else { return nil }
@@ -49,10 +55,6 @@ import WeatherDockCore
     }
     func start() {
         guard !ready else { return }; ready = true
-        refreshApps()
-        for event in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.refreshApps() } })
-        }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.updateShelf() } })
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.stop() } })
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in
@@ -71,13 +73,14 @@ import WeatherDockCore
     }
     private func stop() {
         timer?.invalidate(); timer = nil
+        dockTimer?.invalidate(); dockTimer = nil
         requestGeneration += 1; weatherTask?.cancel(); weatherTask = nil; loading = false
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
         observers.removeAll()
-        panel?.orderOut(nil); panel = nil; ready = false
+        panel?.orderOut(nil); panel = nil; dockEffectVisible = false; ready = false
     }
     private func expireReading() {
         guard let reading, now.timeIntervalSince(reading.fetchedAt) > 3600 else { return }
@@ -108,32 +111,164 @@ import WeatherDockCore
             if generation == requestGeneration { loading = false }
         }
     }
-    func refreshApps() {
-        apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }.sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
-        updateShelf()
-    }
-    func launch(_ app: NSRunningApplication) { app.activate(options: [.activateAllWindows]) }
+    /// Tracks the system Dock using public window metadata. It never moves or replaces the Dock.
     func updateShelf() {
         guard ready else { return }
-        guard preferences.showShelf else { panel?.orderOut(nil); return }
-        if panel == nil {
-            let created = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            created.isOpaque = false; created.backgroundColor = .clear; created.hasShadow = true
-            created.level = .floating; created.hidesOnDeactivate = false
-            created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            created.contentView = NSHostingView(rootView: ShelfView(store: self, preview: false))
-            panel = created
+        guard preferences.showShelf else {
+            dockTimer?.invalidate(); dockTimer = nil
+            hideDockEffect(status: "Dock effects are off.")
+            return
         }
-        guard let panel, let screen = NSScreen.screens.first else { return }
-        let maxWidth = max(280, screen.visibleFrame.width - 40)
-        let width = min(maxWidth, CGFloat(min(apps.count, 10)) * (preferences.iconSize + 16) + 240)
-        // ShelfView uses 15 points of vertical padding on each side.
-        let height = preferences.iconSize + 30
-        let visible = screen.visibleFrame
-        let y = preferences.position == .bottom ? visible.minY + preferences.gap : visible.maxY - height - preferences.gap
-        panel.setFrame(NSRect(x: visible.midX - width/2, y: y, width: width, height: height), display: true)
-        panel.orderFrontRegardless()
+        if dockTimer == nil {
+            let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.synchronizeDockEffect() }
+            }
+            timer.tolerance = 0.1
+            dockTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        synchronizeDockEffect()
     }
+
+    private func synchronizeDockEffect() {
+        guard ready, preferences.showShelf else { return }
+        guard let geometry = visibleDockGeometry() else {
+            hideDockEffect(status: AXIsProcessTrusted()
+                ? "Waiting for a visible system Dock. Move the pointer to its screen edge."
+                : "Dock geometry is unavailable. Reveal the Dock, or optionally grant Dock tracking access.")
+            return
+        }
+        dockIsVertical = geometry.frame.height > geometry.frame.width
+        if panel == nil {
+            let effect = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            effect.isOpaque = false
+            effect.backgroundColor = .clear
+            effect.hasShadow = false
+            effect.ignoresMouseEvents = true
+            effect.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
+            effect.hidesOnDeactivate = false
+            effect.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            effect.contentView = NSHostingView(rootView: DockEffectView(store: self))
+            panel = effect
+        }
+        guard let panel else { return }
+        // Draw only around verified native geometry; screen clipping avoids offscreen spill.
+        let spread = 8 + preferences.gap * 0.4
+        let effectFrame = geometry.frame.insetBy(dx: -spread, dy: -spread).intersection(geometry.screen)
+        guard !effectFrame.isNull, !effectFrame.isEmpty else {
+            hideDockEffect(status: "The system Dock is hidden.")
+            return
+        }
+        if panel.frame != effectFrame { panel.setFrame(effectFrame, display: true) }
+        panel.alphaValue = 1
+        if !panel.isVisible { panel.orderFrontRegardless() }
+        dockEffectVisible = true
+        dockStatus = "Following the system Dock. Native icons and clicks remain controlled by macOS."
+    }
+
+    private func hideDockEffect(status: String) {
+        panel?.orderOut(nil)
+        dockEffectVisible = false
+        dockStatus = status
+    }
+
+    /// A missing or ambiguous Dock frame produces no decoration rather than a guessed extra bar.
+    private func visibleDockGeometry() -> (frame: NSRect, screen: NSRect)? {
+        guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first,
+              let primary = NSScreen.screens.first,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return accessibilityDockGeometry() }
+        let dockLevel = Int(CGWindowLevelForKey(.dockWindow))
+        var candidates: [(frame: NSRect, screen: NSRect)] = []
+        for window in windows {
+            guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == dock.processIdentifier,
+                  (window[kCGWindowLayer as String] as? NSNumber)?.intValue == dockLevel,
+                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
+                  let cgFrame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+                  cgFrame.width.isFinite, cgFrame.height.isFinite,
+                  cgFrame.minX.isFinite, cgFrame.minY.isFinite else { continue }
+            let frame = NSRect(x: cgFrame.minX, y: primary.frame.maxY - cgFrame.maxY,
+                               width: cgFrame.width, height: cgFrame.height)
+            if let valid = validatedDockGeometry(frame) { candidates.append(valid) }
+        }
+        // More than one candidate can occur during Spaces transitions; wait for unambiguous metadata.
+        guard candidates.count == 1 else { return accessibilityDockGeometry() }
+        return candidates[0]
+    }
+
+    private func validatedDockGeometry(_ frame: NSRect) -> (frame: NSRect, screen: NSRect)? {
+        guard frame.minX.isFinite, frame.minY.isFinite, frame.width.isFinite, frame.height.isFinite else { return nil }
+        let vertical = frame.height > frame.width
+        let thickness = vertical ? frame.width : frame.height
+        let length = vertical ? frame.height : frame.width
+        guard (12...200).contains(thickness), length > 100 else { return nil }
+        for screen in NSScreen.screens {
+            let display = screen.frame
+            let intersection = frame.intersection(display)
+            guard !intersection.isNull, !intersection.isEmpty else { continue }
+            let visibleThickness = vertical ? intersection.width : intersection.height
+            guard visibleThickness >= max(12, thickness * 0.4) else { continue }
+            let atDockEdge = vertical
+                ? abs(frame.minX - display.minX) <= 80 || abs(frame.maxX - display.maxX) <= 80
+                : abs(frame.minY - display.minY) <= 80 && frame.midY < display.midY
+            if atDockEdge { return (frame, display) }
+        }
+        return nil
+    }
+
+    /// Existing Accessibility permission enables a geometry-only fallback. This never prompts.
+    private func accessibilityDockGeometry() -> (frame: NSRect, screen: NSRect)? {
+        guard AXIsProcessTrusted(),
+              let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first,
+              let primary = NSScreen.screens.first else { return nil }
+        let application = AXUIElementCreateApplication(dock.processIdentifier)
+        AXUIElementSetMessagingTimeout(application, 0.05)
+        var visited = 0
+        var frames: [NSRect] = []
+        let deadline = Date().addingTimeInterval(0.2)
+        func visit(_ element: AXUIElement, depth: Int) {
+            guard depth <= 3, visited < 24, Date() < deadline else { return }
+            visited += 1
+            AXUIElementSetMessagingTimeout(element, 0.05)
+            var role: CFTypeRef?
+            AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+            if role as? String == kAXListRole {
+                var positionValue: CFTypeRef?, sizeValue: CFTypeRef?
+                if AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue) == .success,
+                   AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeValue) == .success,
+                   let positionValue, let sizeValue,
+                   CFGetTypeID(positionValue) == AXValueGetTypeID(), CFGetTypeID(sizeValue) == AXValueGetTypeID() {
+                    var position = CGPoint.zero, size = CGSize.zero
+                    let positionAX = unsafeBitCast(positionValue, to: AXValue.self)
+                    let sizeAX = unsafeBitCast(sizeValue, to: AXValue.self)
+                    if AXValueGetValue(positionAX, .cgPoint, &position), AXValueGetValue(sizeAX, .cgSize, &size) {
+                        let frame = NSRect(x: position.x, y: primary.frame.maxY - position.y - size.height,
+                                           width: size.width, height: size.height)
+                        if validatedDockGeometry(frame) != nil { frames.append(frame) }
+                    }
+                }
+            }
+            guard depth < 3 else { return }
+            var children: CFTypeRef?
+            if AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &children) == .success,
+               let children = children as? [AXUIElement] {
+                for child in children.prefix(40) { visit(child, depth: depth + 1) }
+            }
+        }
+        visit(application, depth: 0)
+        let uniqueFrames = frames.reduce(into: [NSRect]()) { result, frame in
+            if !result.contains(frame) { result.append(frame) }
+        }
+        guard uniqueFrames.count == 1 else { return nil }
+        return validatedDockGeometry(uniqueFrames[0])
+    }
+
+    /// Only the explicit Studio button invokes the macOS permission prompt.
+    func requestDockAccess() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+        updateShelf()
+    }
+
     func exportSettings() {
         let dialog = NSSavePanel(); dialog.allowedContentTypes = [.json]; dialog.nameFieldStringValue = "WeatherDock-theme.json"
         guard dialog.runModal() == .OK, let url = dialog.url else { return }

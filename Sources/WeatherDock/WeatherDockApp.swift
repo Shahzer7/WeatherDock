@@ -18,7 +18,8 @@ private struct MenuContent: View {
         Text(store.theme.title)
         Text(store.weatherLabel)
         Divider()
-        Toggle("Show weather shelf", isOn: $store.preferences.showShelf)
+        Toggle("Enable Dock effects", isOn: $store.preferences.showShelf)
+        Toggle("Weather motion", isOn: $store.preferences.motionEnabled)
         Button("Open WeatherDock Studio") { openWindow(id: "studio"); NSApplication.shared.activate(ignoringOtherApps: true) }
         Button("Refresh weather", action: store.refreshWeather).disabled(!store.preferences.weatherEnabled || store.loading)
         Divider()
