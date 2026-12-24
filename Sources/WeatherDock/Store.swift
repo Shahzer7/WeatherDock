@@ -120,7 +120,7 @@ import WeatherDockCore
             return
         }
         if dockTimer == nil {
-            let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in
+            let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.synchronizeDockEffect() }
             }
             timer.tolerance = 0.03

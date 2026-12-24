@@ -16,10 +16,14 @@ struct WeatherMotion: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: paused)) { timeline in
-            Canvas(rendersAsynchronously: true) { context, size in
-                let time = paused ? 0 : timeline.date.timeIntervalSinceReferenceDate
-                draw(context: &context, size: size, time: time)
+        Group {
+            if paused {
+                weatherCanvas(time: 0)
+            } else {
+                // A nonactivating NSPanel can lack the animation schedule's display cadence.
+                TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { timeline in
+                    weatherCanvas(time: timeline.date.timeIntervalSinceReferenceDate)
+                }
             }
         }
         .clipped()
@@ -27,6 +31,12 @@ struct WeatherMotion: View {
         .accessibilityHidden(true)
         .onAppear { visible = true }
         .onDisappear { visible = false }
+    }
+
+    private func weatherCanvas(time: Double) -> some View {
+        Canvas(rendersAsynchronously: true) { context, size in
+            draw(context: &context, size: size, time: time)
+        }
     }
 
     private func draw(context: inout GraphicsContext, size: CGSize, time: Double) {
