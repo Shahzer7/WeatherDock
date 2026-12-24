@@ -1,0 +1,24 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Report toolchain
+        run: xcodebuild -version && swift --version
+      - name: Test core and package
+        run: swift test
+      - name: Build macOS application
+        run: >-
+          xcodebuild -project WeatherDock.xcodeproj
+          -scheme WeatherDock -configuration Debug
+          CODE_SIGNING_ALLOWED=NO build
