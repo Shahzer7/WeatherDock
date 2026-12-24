@@ -1,22 +1,22 @@
 import SwiftUI
 import WeatherDockCore
 
-/// A lightweight, decorative weather layer. Geometry is deterministic and uses at most
-/// forty-eight drawing primitives; accessibility modes show a still frame.
+/// A lightweight, decorative weather layer. Geometry is deterministic; accessibility modes show a still frame.
 struct WeatherMotion: View {
     let theme: ThemePreset
     var isActive = true
+    var desktopPanel = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
     @State private var visible = false
 
     private var paused: Bool {
-        !isActive || reduceMotion || reduceTransparency || !visible || scenePhase == .background
+        !isActive || reduceMotion || reduceTransparency || !visible || (!desktopPanel && scenePhase == .background)
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: paused)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: paused)) { timeline in
             Canvas(rendersAsynchronously: true) { context, size in
                 let time = paused ? 0 : timeline.date.timeIntervalSinceReferenceDate
                 draw(context: &context, size: size, time: time)
@@ -49,7 +49,7 @@ struct WeatherMotion: View {
 
     private func rain(context: inout GraphicsContext, size: CGSize, time: Double) {
         let storm = theme == .storm
-        let count = storm ? 38 : 30
+        let count = storm ? 76 : 58
         let wind = storm ? 0.38 : 0.22
         if storm {
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
@@ -58,7 +58,7 @@ struct WeatherMotion: View {
         }
         for index in 0..<count {
             let depth = unit(index, 3)
-            let speed = (storm ? 65.0 : 36.0) + depth * 50
+            let speed = (storm ? 180.0 : 108.0) + depth * 95
             let travel = time * speed
             let y = wrapped(unit(index, 7) * (size.height + 36) + travel, size.height + 36) - 18
             let x = wrapped(unit(index, 11) * (size.width + 80) - travel * wind, size.width + 80) - 40
@@ -66,10 +66,11 @@ struct WeatherMotion: View {
             var path = Path()
             path.move(to: CGPoint(x: x + length * wind, y: y))
             path.addLine(to: CGPoint(x: x, y: y + length))
+            context.stroke(path, with: .color(Color(red: 0.05, green: 0.18, blue: 0.29).opacity(0.35 + depth * 0.3)), style: StrokeStyle(lineWidth: 1.5 + depth * 1.8, lineCap: .round))
             context.stroke(path, with: .linearGradient(
-                Gradient(colors: [.white.opacity(0.025), .white.opacity(0.13 + depth * 0.24)]),
+                Gradient(colors: [.cyan.opacity(0.12), .white.opacity(0.76 + depth * 0.24)]),
                 startPoint: CGPoint(x: x + length * wind, y: y), endPoint: CGPoint(x: x, y: y + length)),
-                style: StrokeStyle(lineWidth: 0.45 + depth * 1.0, lineCap: .round))
+                style: StrokeStyle(lineWidth: 0.8 + depth * 1.2, lineCap: .round))
         }
         // Staggered elliptical impacts suggest a wet surface without covering app icons.
         for index in 0..<8 {

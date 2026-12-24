@@ -10,8 +10,8 @@ struct DockEffectView: View {
         ZStack {
             LinearGradient(colors: store.colors.map { $0.opacity(reduceTransparency ? 0.08 : store.preferences.tint * 0.65) }, startPoint: .topLeading, endPoint: .bottomTrailing)
             if store.preferences.motionEnabled {
-                WeatherMotion(theme: store.theme, isActive: preview || store.shelfIsVisible)
-                    .opacity(reduceTransparency ? 0.15 : 0.75)
+                WeatherMotion(theme: store.theme, isActive: preview || store.shelfIsVisible, desktopPanel: !preview)
+                    .opacity(reduceTransparency ? 0.15 : 1)
             }
         }
         .mask(RoundedRectangle(cornerRadius: store.preferences.radius).fill(.white).padding(3).blur(radius: 3))

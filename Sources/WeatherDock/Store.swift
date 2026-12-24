@@ -123,7 +123,7 @@ import WeatherDockCore
             let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.synchronizeDockEffect() }
             }
-            timer.tolerance = 0.1
+            timer.tolerance = 0.03
             dockTimer = timer
             RunLoop.main.add(timer, forMode: .common)
         }
@@ -159,6 +159,8 @@ import WeatherDockCore
             hideDockEffect(status: "The system Dock is hidden.")
             return
         }
+        let rainInForeground = theme == .rain || theme == .storm
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + (rainInForeground ? 1 : -1))
         if panel.frame != effectFrame { panel.setFrame(effectFrame, display: true) }
         panel.alphaValue = 1
         if !panel.isVisible { panel.orderFrontRegardless() }
@@ -174,6 +176,7 @@ import WeatherDockCore
 
     /// A missing or ambiguous Dock frame produces no decoration rather than a guessed extra bar.
     private func visibleDockGeometry() -> (frame: NSRect, screen: NSRect)? {
+        if AXIsProcessTrusted() { return accessibilityDockGeometry() }
         guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first,
               let primary = NSScreen.screens.first,
               let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return accessibilityDockGeometry() }
@@ -246,6 +249,7 @@ import WeatherDockCore
                         if validatedDockGeometry(frame) != nil { frames.append(frame) }
                     }
                 }
+                return // Dock items cannot contribute another list frame.
             }
             guard depth < 3 else { return }
             var children: CFTypeRef?

@@ -19,7 +19,7 @@ xcodebuild \
 # Sign nested code first, then the application. This is a local ad hoc signature,
 # not a Developer ID signature or notarization for distribution.
 codesign --force --sign - "$app_path/Contents/Frameworks/WeatherDockCore.framework"
-codesign --force --sign - "$app_path"
+codesign --force --sign "${WEATHERDOCK_SIGN_IDENTITY:--}" "$app_path"
 codesign --verify --deep --strict "$app_path"
 
 printf '\nBuilt local application: %s\n' "$app_path"

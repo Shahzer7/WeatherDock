@@ -6,7 +6,7 @@ An experimental weather-effects companion for the **actual macOS Dock**, with a 
 
 ## Scope and platform limit
 
-WeatherDock targets the existing system Dock. It does not create a replacement launcher, duplicate application icons, or take over Dock clicks. The companion draws a click-through backdrop below the native Dock's window level, using the detected onscreen Dock bounds. If reliable bounds are unavailable, it hides the effects instead of guessing a position.
+WeatherDock targets the existing system Dock. It does not create a replacement launcher, duplicate application icons, or take over Dock clicks. Rain and storm draw a click-through layer just above the native Dock so its material cannot blur the drops. Other themes draw beneath it. Both follow the Dock's detected onscreen bounds. If reliable bounds are unavailable, it hides the effects instead of guessing a position.
 
 This is **experimental backdrop rendering, not full Dock skinning**. Apple's public [`NSDockTile`](https://developer.apple.com/documentation/appkit/nsdocktile) API controls an app's own Dock representation; it does not expose the entire Dock's internal materials. macOS still controls the Dock background, icons, magnification, placement, and auto-hide. Its material may obscure WeatherDock's backdrop, so visibility beneath or around the Dock is not guaranteed on every system.
 
